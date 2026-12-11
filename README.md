@@ -73,3 +73,42 @@ Keep `scikit-learn` pinned: the saved models must be loaded with the same versio
 - Error analysis (`models/errors.csv`): the 10 most confident false positives and false
   negatives of Linear SVM at its validation-chosen threshold. Many false positives are marketing
   newsletters that Enron employees subscribed to, which the dataset labels as ham.
+
+## Experiment: DistilBERT vs Linear SVM
+
+`experiments/distilbert_kaggle.ipynb` fine-tunes `distilbert-base-uncased` (max 256 tokens, 2 epochs,
+default `Trainer` settings, seed 42) on a Kaggle T4 GPU. It uses the same split and the same
+threshold function as the SVM: it imports `train.py`, checks the split's fingerprints, and the
+retrained SVM reproduces the numbers above. The run's output is in
+`experiments/distilbert_results.json`.
+
+Test set, with thresholds tuned on validation for FPR under 1%:
+
+| Model      | Precision | Recall | Test FPR | False positives | Missed spam | Test PR-AUC | Val PR-AUC |
+|------------|-----------|--------|----------|-----------------|-------------|-------------|------------|
+| Linear SVM | 0.9833    | 0.9735 | 0.0154   | 48              | 77          | 0.9966      | 0.9994     |
+| DistilBERT | 0.9892    | 0.9766 | 0.0099   | 31              | 68          | 0.9988      | 0.9992     |
+
+Median latency per email, at batch size 1:
+
+| Model      | Latency | Hardware              |
+|------------|---------|-----------------------|
+| Linear SVM | 0.65 ms | CPU                   |
+| DistilBERT | 6.2 ms  | Tesla T4 GPU          |
+| DistilBERT | 78 ms   | CPU, 4 threads        |
+
+- DistilBERT made 35% fewer false positives. The two models disagree on 128 test emails; DistilBERT
+  is right on 77 of them and the SVM on 51 (McNemar exact test, p = 0.027).
+- DistilBERT's error is about half the SVM's on emails over 100 words, but higher on emails of 30
+  words or fewer.
+- Some of the SVM's wins come from its intercept: an email made only of unknown words scores
+  above the SVM's threshold, so it is flagged as spam.
+- Some of DistilBERT's wins are bounce messages, which this dataset labels as spam. That reflects
+  the dataset's labelling, not general spam knowledge.
+- Caveats: this is a single seed, and 30% of test emails were cut off at 256 tokens. The
+  project's selection rule (validation PR-AUC) still prefers the SVM, because the two models'
+  validation scores are too close to separate. DistilBERT only wins on test.
+- The app keeps Logistic Regression, because DistilBERT would be about 120× slower per email on
+  CPU and would need PyTorch.
+- `python experiments/disagreements.py` lists the emails where the two models disagree
+  (it reads `experiments/output/test_predictions.csv`).
