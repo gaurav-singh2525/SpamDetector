@@ -9,6 +9,13 @@ import streamlit as st
 
 MODELS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
 LR = "Logistic Regression"
+SPAM_EXAMPLE = ("Congratulations! You are a WINNER. Click here to claim your FREE cash prize. "
+                "Limited time offer, act now! Cheap meds and pills, 100% guaranteed. Unsubscribe here.")
+HAM_EXAMPLE = ("Hi Vince, attached is the gas trading report for tomorrow's meeting. "
+               "Can you review the numbers for the east desk before 10am? Thanks, Sally")
+PCT = {"min_value": 0, "max_value": 100, "format": "%.1f%%"}
+
+st.set_page_config(page_title="Spam Email Classifier", page_icon="📧", layout="wide")
 
 
 @st.cache_resource
@@ -27,45 +34,114 @@ def load_reports():
     return stats, results, errors
 
 
+def set_email(text):
+    st.session_state.email = text
+
+
 vec, lr, terms, coef = load_models()
 stats, results, errors = load_reports()
 best = stats["best_model"]
 lr_t, best_t = stats["thresholds"][LR], stats["thresholds"][best]
 
-st.title("Spam email classifier")
+st.title("📧 Spam Email Classifier")
+st.caption(f"Paste an email to see how likely it is to be spam and which words drove the score. "
+           f"Trained on {stats['rows_after_dedupe']:,} deduplicated Enron-Spam emails (1999-2005).")
 try_tab, results_tab = st.tabs(["Try it", "Results"])
 
 with try_tab:
-    text = st.text_area("Paste an email (subject and body)", height=250)
+    left, right = st.columns([3, 2], gap="large")
+    with left:
+        st.text_area("Email subject and body", key="email", height=280,
+                     placeholder="Paste an email here, or load an example below...")
+        b1, b2, b3 = st.columns(3)
+        b1.button("🚩 Spam example", on_click=set_email, args=(SPAM_EXAMPLE,), width="stretch")
+        b2.button("✉️ Normal example", on_click=set_email, args=(HAM_EXAMPLE,), width="stretch")
+        b3.button("Clear", on_click=set_email, args=("",), width="stretch")
+    text = st.session_state.get("email", "")
+
+    with right:
+        if not text.strip():
+            st.info("Paste an email or load an example to see the verdict.")
+        else:
+            x = vec.transform([text])
+            p = lr.predict_proba(x)[0, 1]
+            with st.container(border=True):
+                if p >= lr_t["threshold"]:
+                    st.error("### 🚫 Spam", icon=None)
+                else:
+                    st.success("### ✅ Not spam", icon=None)
+                st.metric("Spam probability", f"{p:.1%}")
+                st.progress(float(p))
+                st.caption(f"Flagged as spam at {lr_t['threshold']:.1%} or higher, a cut-off chosen "
+                           f"so that under 1% of normal emails are flagged on validation data.")
+
     if text.strip():
-        x = vec.transform([text])
-        p = lr.predict_proba(x)[0, 1]
-        is_spam = p >= lr_t["threshold"]
-        st.metric("Spam probability (Logistic Regression)", f"{p:.1%}")
-        st.markdown(f"Decision: **{'SPAM' if is_spam else 'HAM'}** "
-                    f"(threshold {lr_t['threshold']:.3f}, chosen on validation data for false positive rate under 1%)")
         idx = x.nonzero()[1]
         idx = idx[coef[idx] > 0]
         top = idx[np.argsort(coef[idx])[::-1][:10]]
-        st.subheader("Top spam-weighted terms in this email")
+        st.subheader("Words pushing this email toward spam")
         if len(top):
-            st.table(pd.DataFrame({"term": terms[top], "LR weight": coef[top].round(3)}))
+            st.dataframe(
+                pd.DataFrame({"Word or phrase": terms[top], "Spam weight": coef[top]}),
+                hide_index=True, width="stretch",
+                column_config={"Spam weight": st.column_config.ProgressColumn(
+                    min_value=0, max_value=float(coef.max()), format="%.2f")})
         else:
-            st.write("No terms with positive spam weight found.")
-    st.caption(f"Test set at validation-chosen thresholds: {LR} precision {lr_t['precision']:.3f}, "
-               f"recall {lr_t['recall']:.3f} vs best model ({best}) precision "
-               f"{best_t['precision']:.3f}, recall {best_t['recall']:.3f}.")
+            st.write("None of the words in this email lean toward spam.")
+
+    with st.expander("How to read this"):
+        st.markdown(
+            f"- The score comes from a **{LR}** model on word and two-word-phrase (TF-IDF) features.\n"
+            f"- *Spam weight* is how strongly the model links a word to spam; only words found in "
+            f"your email are listed.\n"
+            f"- On unseen test emails, {LR} catches **{lr_t['recall']:.1%}** of spam with "
+            f"**{lr_t['precision']:.1%}** precision. The best model, {best}, catches "
+            f"**{best_t['recall']:.1%}** with **{best_t['precision']:.1%}** precision.\n"
+            f"- The data is from 1999-2005, so modern emails may score less reliably.")
 
 with results_tab:
-    st.subheader("Test set results (default thresholds)")
-    st.dataframe(results, hide_index=True)
-    st.caption("val_pr_auc is on validation and picks the best model; other columns are on test.")
-    st.subheader("Data")
-    st.write(f"Duplicates removed: {stats['duplicates_removed']} of "
-             f"{stats['rows_before_dedupe']} rows ({stats['duplicates_removed_pct']}%)")
-    st.write("Time split per class: oldest 70% of ham and of spam train, next 10% validation, newest 20% test.")
-    st.dataframe(pd.DataFrame(stats["split"]).T)
-    st.subheader("Thresholds chosen on validation for FPR under 1%, applied to test")
-    st.dataframe(pd.DataFrame(stats["thresholds"]).T.round(4))
-    st.subheader(f"Misclassified test emails ({best})")
-    st.dataframe(errors, hide_index=True)
+    st.subheader(f"Best model: {best}")
+    m = st.columns(4)
+    m[0].metric("Test precision", f"{best_t['precision']:.1%}", border=True)
+    m[1].metric("Test recall", f"{best_t['recall']:.1%}", border=True)
+    m[2].metric("Test false positive rate", f"{best_t['test_fpr']:.2%}", border=True,
+                help="Share of normal emails flagged as spam. Target was under 1% on validation.")
+    m[3].metric("Duplicates removed", f"{stats['duplicates_removed']:,}",
+                f"{stats['duplicates_removed_pct']}% of emails", delta_color="off", border=True)
+
+    st.subheader("Model comparison")
+    st.caption("Test set at each model's default threshold. Validation PR-AUC picks the best model.")
+    table = results.set_index("model")
+    table = (table * 100).rename(columns={"precision": "Precision", "recall": "Recall", "f1": "F1",
+                                          "pr_auc": "PR-AUC", "val_pr_auc": "Validation PR-AUC"})
+    st.dataframe(table, width="stretch",
+                 column_config={c: st.column_config.ProgressColumn(c, **PCT) for c in table.columns})
+
+    st.subheader("Thresholds for under 1% false positives")
+    st.caption("Chosen on validation data, then applied unchanged to the test set.")
+    th = pd.DataFrame(stats["thresholds"]).T
+    th = th[["threshold", "val_fpr", "test_fpr", "precision", "recall"]].copy()
+    th[["val_fpr", "test_fpr", "precision", "recall"]] *= 100
+    th.columns = ["Threshold", "Validation FPR", "Test FPR", "Test precision", "Test recall"]
+    pct_cols = {c: st.column_config.NumberColumn(c, format="%.2f%%") for c in th.columns[1:]}
+    st.dataframe(th, width="stretch",
+                 column_config={"Threshold": st.column_config.NumberColumn(format="%.3f"), **pct_cols})
+
+    st.subheader("Data and time split")
+    st.caption("Split by date within each class: oldest 70% train, next 10% validation, "
+               "newest 20% test. No random shuffling.")
+    split = pd.DataFrame(stats["split"]).T[["rows", "ham", "spam", "ham_dates", "spam_dates"]]
+    split.index = ["Train", "Validation", "Test"]
+    split.columns = ["Emails", "Ham", "Spam", "Ham dates", "Spam dates"]
+    st.dataframe(split, width="stretch")
+
+    st.subheader(f"Where {best} gets it wrong")
+    kind = st.segmented_control("Show", ["False positives", "False negatives"],
+                                default="False positives", label_visibility="collapsed")
+    st.caption("False positive: normal email flagged as spam. False negative: spam that got through. "
+               "Most confident mistakes first; text cut to 500 characters.")
+    shown = errors[errors.error == (kind or "False positives").lower()[:-1]]
+    st.dataframe(shown[["date", "score", "text"]], hide_index=True, width="stretch",
+                 column_config={"date": "Date",
+                                "score": st.column_config.NumberColumn("Model score", format="%.3f"),
+                                "text": st.column_config.TextColumn("Email", width="large")})
