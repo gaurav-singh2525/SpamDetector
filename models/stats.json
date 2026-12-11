@@ -1,0 +1,41 @@
+{
+  "rows_raw": 33716,
+  "rows_before_dedupe": 33665,
+  "rows_after_dedupe": 30137,
+  "duplicates_removed": 3528,
+  "duplicates_removed_pct": 10.48,
+  "split": {
+    "train": {
+      "rows": 24109,
+      "ham": 12472,
+      "ham_dates": "1999-12-10 .. 2001-10-01",
+      "spam": 11637,
+      "spam_dates": "2001-05-25 .. 2005-06-27"
+    },
+    "test": {
+      "rows": 6028,
+      "ham": 3118,
+      "ham_dates": "2001-10-01 .. 2002-03-25",
+      "spam": 2910,
+      "spam_dates": "2005-06-27 .. 2005-09-06"
+    }
+  },
+  "vocabulary_size": 439773,
+  "best_model": "Linear SVM",
+  "best_model_selection": "highest test PR-AUC",
+  "max_fpr": 0.01,
+  "thresholds": {
+    "Linear SVM": {
+      "threshold": 0.17382918246370116,
+      "fpr": 0.009942270686337396,
+      "precision": 0.9891759776536313,
+      "recall": 0.9735395189003436
+    },
+    "Logistic Regression": {
+      "threshold": 0.6769337896108722,
+      "fpr": 0.009942270686337396,
+      "precision": 0.9887965305384894,
+      "recall": 0.9402061855670103
+    }
+  }
+}

@@ -1,0 +1,6 @@
+model,precision,recall,f1,pr_auc
+Keyword baseline,0.6538,0.5172,0.5775,0.5587
+Multinomial NB,0.9622,0.9698,0.9659,0.9971
+Logistic Regression,0.946,0.9873,0.9662,0.9958
+Linear SVM,0.9802,0.9863,0.9832,0.998
+XGBoost,0.8117,0.979,0.8875,0.979
