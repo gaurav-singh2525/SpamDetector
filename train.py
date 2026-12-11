@@ -48,14 +48,15 @@ def metrics(y, pred, s):
             "pr_auc": average_precision_score(y, s)}
 
 
-def fpr_threshold(y, s):
-    """Lowest threshold (max recall) whose false positive rate is under MAX_FPR."""
-    fpr, _, thr = roc_curve(y, s, drop_intermediate=False)
+def fpr_threshold(y_val, s_val, y_test, s_test):
+    """Pick the lowest threshold with FPR under MAX_FPR on validation; apply it to test."""
+    fpr, _, thr = roc_curve(y_val, s_val, drop_intermediate=False)
     i = np.where(fpr < MAX_FPR)[0][-1]
-    pred = s >= thr[i]
-    return {"threshold": float(thr[i]), "fpr": float(fpr[i]),
-            "precision": float(precision_score(y, pred, zero_division=0)),
-            "recall": float(recall_score(y, pred))}
+    pred = s_test >= thr[i]
+    return {"threshold": float(thr[i]), "val_fpr": float(fpr[i]),
+            "test_fpr": float(pred[y_test == 0].mean()),
+            "precision": float(precision_score(y_test, pred, zero_division=0)),
+            "recall": float(recall_score(y_test, pred))}
 
 
 def error_examples(test, s, threshold, n=10):
@@ -70,36 +71,39 @@ def error_examples(test, s, threshold, n=10):
 
 def main():
     os.makedirs(MODELS_DIR, exist_ok=True)
-    train, test = load("train"), load("test")
-    y_train, y_test = train.label.values, test.label.values
+    train, val, test = load("train"), load("val"), load("test")
+    y_train, y_val, y_test = train.label.values, val.label.values, test.label.values
 
     vec = make_vectorizer()
     X_train = vec.fit_transform(train.text)  # fit on train only
-    X_test = vec.transform(test.text)
+    X_val, X_test = vec.transform(val.text), vec.transform(test.text)
     print(f"Vocabulary size: {len(vec.vocabulary_)}")
 
     s = keyword_scores(test.text)
-    rows = [{"model": "Keyword baseline", **metrics(y_test, s >= 1, s)}]
-    all_scores, fitted = {}, {}
+    rows = [{"model": "Keyword baseline", **metrics(y_test, s >= 1, s),
+             "val_pr_auc": average_precision_score(y_val, keyword_scores(val.text))}]
+    val_scores, test_scores, fitted = {}, {}, {}
     models = {"Multinomial NB": MultinomialNB(), "Logistic Regression": LogisticRegression(),
               "Linear SVM": LinearSVC(), "XGBoost": XGBClassifier()}
     for name, model in models.items():
         print(f"Training {name}")
         model.fit(X_train, y_train)
-        s = scores(model, X_test)
-        rows.append({"model": name, **metrics(y_test, model.predict(X_test), s)})
-        all_scores[name], fitted[name] = s, model
+        val_scores[name], test_scores[name] = scores(model, X_val), scores(model, X_test)
+        rows.append({"model": name, **metrics(y_test, model.predict(X_test), test_scores[name]),
+                     "val_pr_auc": average_precision_score(y_val, val_scores[name])})
+        fitted[name] = model
     results = pd.DataFrame(rows).round(4)
 
-    best = results[results.model != "Keyword baseline"].sort_values("pr_auc").model.iloc[-1]
-    thresholds = {name: fpr_threshold(y_test, all_scores[name])
+    # Model choice and thresholds use validation only; test is touched once, for reporting.
+    best = results[results.model != "Keyword baseline"].sort_values("val_pr_auc").model.iloc[-1]
+    thresholds = {name: fpr_threshold(y_val, val_scores[name], y_test, test_scores[name])
                   for name in dict.fromkeys([best, "Logistic Regression"])}
-    errors = error_examples(test, all_scores[best], thresholds[best]["threshold"])
+    errors = error_examples(test, test_scores[best], thresholds[best]["threshold"])
 
     with open(os.path.join(DATA_DIR, "data_stats.json")) as f:
         stats = json.load(f)
     stats.update({"vocabulary_size": len(vec.vocabulary_), "best_model": best,
-                  "best_model_selection": "highest test PR-AUC",
+                  "best_model_selection": "highest validation PR-AUC",
                   "max_fpr": MAX_FPR, "thresholds": thresholds})
 
     joblib.dump(vec, os.path.join(MODELS_DIR, "vectorizer.joblib"), compress=3)
@@ -112,8 +116,8 @@ def main():
     print(results.to_string(index=False))
     print(f"Best model: {best}")
     for name, t in thresholds.items():
-        print(f"{name} @ FPR<{MAX_FPR:.0%}: threshold={t['threshold']:.4f} "
-              f"precision={t['precision']:.4f} recall={t['recall']:.4f} fpr={t['fpr']:.4f}")
+        print(f"{name} @ val FPR<{MAX_FPR:.0%}: threshold={t['threshold']:.4f} val_fpr={t['val_fpr']:.4f} "
+              f"| test precision={t['precision']:.4f} recall={t['recall']:.4f} fpr={t['test_fpr']:.4f}")
 
 
 if __name__ == "__main__":

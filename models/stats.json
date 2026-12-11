@@ -6,11 +6,18 @@
   "duplicates_removed_pct": 10.48,
   "split": {
     "train": {
-      "rows": 24109,
-      "ham": 12472,
-      "ham_dates": "1999-12-10 .. 2001-10-01",
-      "spam": 11637,
-      "spam_dates": "2001-05-25 .. 2005-06-27"
+      "rows": 21095,
+      "ham": 10913,
+      "ham_dates": "1999-12-10 .. 2001-07-10",
+      "spam": 10182,
+      "spam_dates": "2001-05-25 .. 2005-05-18"
+    },
+    "val": {
+      "rows": 3014,
+      "ham": 1559,
+      "ham_dates": "2001-07-10 .. 2001-10-01",
+      "spam": 1455,
+      "spam_dates": "2005-05-18 .. 2005-06-27"
     },
     "test": {
       "rows": 6028,
@@ -20,22 +27,24 @@
       "spam_dates": "2005-06-27 .. 2005-09-06"
     }
   },
-  "vocabulary_size": 439773,
+  "vocabulary_size": 394030,
   "best_model": "Linear SVM",
-  "best_model_selection": "highest test PR-AUC",
+  "best_model_selection": "highest validation PR-AUC",
   "max_fpr": 0.01,
   "thresholds": {
     "Linear SVM": {
-      "threshold": 0.17382918246370116,
-      "fpr": 0.009942270686337396,
-      "precision": 0.9891759776536313,
+      "threshold": 0.17657034452206205,
+      "val_fpr": 0.009621552277100705,
+      "test_fpr": 0.015394483643361129,
+      "precision": 0.98333911836168,
       "recall": 0.9735395189003436
     },
     "Logistic Regression": {
-      "threshold": 0.6769337896108722,
-      "fpr": 0.009942270686337396,
-      "precision": 0.9887965305384894,
-      "recall": 0.9402061855670103
+      "threshold": 0.6926281829405937,
+      "val_fpr": 0.009621552277100705,
+      "test_fpr": 0.011866581141757537,
+      "precision": 0.9864568081991215,
+      "recall": 0.9261168384879725
     }
   }
 }

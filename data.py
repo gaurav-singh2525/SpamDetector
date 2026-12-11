@@ -11,10 +11,12 @@ DATA_DIR = os.path.join(ROOT, "data")
 ZIP_PATH = os.path.join(DATA_DIR, "enron_spam_data.zip")
 CSV_PATH = os.path.join(DATA_DIR, "enron_spam_data.csv")
 TRAIN_PATH = os.path.join(DATA_DIR, "train.parquet")
+VAL_PATH = os.path.join(DATA_DIR, "val.parquet")
 TEST_PATH = os.path.join(DATA_DIR, "test.parquet")
 STATS_PATH = os.path.join(DATA_DIR, "data_stats.json")
 URL = "https://raw.githubusercontent.com/MWiechmann/enron_spam_data/master/enron_spam_data.zip"
-TRAIN_FRACTION = 0.8
+VAL_START = 0.7   # per class: oldest 70% train, next 10% val (picks thresholds)
+TEST_START = 0.8  # newest 20% test
 
 
 def download():
@@ -56,22 +58,25 @@ def build(con):
 
 
 def split(con):
-    """Per class: oldest 80% by date -> train, newest 20% -> test. No shuffling.
+    """Per class, by date: oldest 70% -> train, next 10% -> val, newest 20% -> test.
 
-    A single global date cut does not work here: all ham ends in 2002-03 while
-    most spam is from 2004-2005, so the newest 20% would be 100% spam.
+    No shuffling. A single global date cut does not work here: all ham ends in
+    2002-03 while most spam is from 2004-2005, so the newest 20% would be 100% spam.
     """
     con.execute(f"""
         CREATE OR REPLACE TABLE ordered AS
         SELECT *, row_number() OVER (PARTITION BY label ORDER BY date, text) AS rn,
-               floor(count(*) OVER (PARTITION BY label) * {TRAIN_FRACTION}) AS cut
+               floor(count(*) OVER (PARTITION BY label) * {VAL_START}) AS val_start,
+               floor(count(*) OVER (PARTITION BY label) * {TEST_START}) AS test_start
         FROM dedup
     """)
-    for path, cond in [(TRAIN_PATH, "rn <= cut"), (TEST_PATH, "rn > cut")]:
+    for path, cond in [(TRAIN_PATH, "rn <= val_start"),
+                       (VAL_PATH, "rn > val_start AND rn <= test_start"),
+                       (TEST_PATH, "rn > test_start")]:
         con.execute(f"COPY (SELECT text, label, date FROM ordered WHERE {cond} "
                     f"ORDER BY date, text) TO '{path}' (FORMAT parquet)")
     ranges = {}
-    for name, path in [("train", TRAIN_PATH), ("test", TEST_PATH)]:
+    for name, path in [("train", TRAIN_PATH), ("val", VAL_PATH), ("test", TEST_PATH)]:
         ranges[name] = {"rows": 0}
         for label, cls in [(0, "ham"), (1, "spam")]:
             rows, lo, hi = con.execute(

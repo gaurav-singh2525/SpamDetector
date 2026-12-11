@@ -43,7 +43,7 @@ with try_tab:
         is_spam = p >= lr_t["threshold"]
         st.metric("Spam probability (Logistic Regression)", f"{p:.1%}")
         st.markdown(f"Decision: **{'SPAM' if is_spam else 'HAM'}** "
-                    f"(threshold {lr_t['threshold']:.3f}, chosen for false positive rate under 1%)")
+                    f"(threshold {lr_t['threshold']:.3f}, chosen on validation data for false positive rate under 1%)")
         idx = x.nonzero()[1]
         idx = idx[coef[idx] > 0]
         top = idx[np.argsort(coef[idx])[::-1][:10]]
@@ -52,19 +52,20 @@ with try_tab:
             st.table(pd.DataFrame({"term": terms[top], "LR weight": coef[top].round(3)}))
         else:
             st.write("No terms with positive spam weight found.")
-    st.caption(f"Test set at FPR < 1%: {LR} precision {lr_t['precision']:.3f}, "
+    st.caption(f"Test set at validation-chosen thresholds: {LR} precision {lr_t['precision']:.3f}, "
                f"recall {lr_t['recall']:.3f} vs best model ({best}) precision "
                f"{best_t['precision']:.3f}, recall {best_t['recall']:.3f}.")
 
 with results_tab:
     st.subheader("Test set results (default thresholds)")
     st.dataframe(results, hide_index=True)
+    st.caption("val_pr_auc is on validation and picks the best model; other columns are on test.")
     st.subheader("Data")
     st.write(f"Duplicates removed: {stats['duplicates_removed']} of "
              f"{stats['rows_before_dedupe']} rows ({stats['duplicates_removed_pct']}%)")
-    st.write("Time split per class: oldest 80% of ham and of spam train, newest 20% test.")
+    st.write("Time split per class: oldest 70% of ham and of spam train, next 10% validation, newest 20% test.")
     st.dataframe(pd.DataFrame(stats["split"]).T)
-    st.subheader("Thresholds for false positive rate under 1%")
+    st.subheader("Thresholds chosen on validation for FPR under 1%, applied to test")
     st.dataframe(pd.DataFrame(stats["thresholds"]).T.round(4))
     st.subheader(f"Misclassified test emails ({best})")
     st.dataframe(errors, hide_index=True)
