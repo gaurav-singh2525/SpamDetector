@@ -18,15 +18,22 @@ PCT = {"min_value": 0, "max_value": 100, "format": "%.1f%%"}
 st.set_page_config(page_title="Spam Email Classifier", page_icon="📧", layout="wide")
 
 
-@st.cache_resource
-def load_models():
+def models_version():
+    """Changes whenever a file in models/ changes. Passed to the cached loaders so a redeploy
+    with new files reloads them instead of serving the previous version from cache."""
+    return tuple((f, s.st_mtime_ns, s.st_size) for f in sorted(os.listdir(MODELS_DIR))
+                 for s in [os.stat(os.path.join(MODELS_DIR, f))])
+
+
+@st.cache_resource(max_entries=1)
+def load_models(version):
     vec = joblib.load(os.path.join(MODELS_DIR, "vectorizer.joblib"))
     lr = joblib.load(os.path.join(MODELS_DIR, "lr.joblib"))
     return vec, lr, vec.get_feature_names_out(), lr.coef_[0]
 
 
-@st.cache_data
-def load_reports():
+@st.cache_data(max_entries=1)
+def load_reports(version):
     with open(os.path.join(MODELS_DIR, "stats.json")) as f:
         stats = json.load(f)
     results = pd.read_csv(os.path.join(MODELS_DIR, "results.csv"))
@@ -38,8 +45,9 @@ def set_email(text):
     st.session_state.email = text
 
 
-vec, lr, terms, coef = load_models()
-stats, results, errors = load_reports()
+version = models_version()
+vec, lr, terms, coef = load_models(version)
+stats, results, errors = load_reports(version)
 best = stats["best_model"]
 lr_t, best_t = stats["thresholds"][LR], stats["thresholds"][best]
 
